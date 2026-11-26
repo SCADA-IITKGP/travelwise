@@ -12,6 +12,17 @@ def test_observability_pipeline_endpoint():
     assert [lvl["level"] for lvl in body["levels"]] == [1, 2, 3, 4]
     assert "curl_commands" not in body
 
+    tracker_resp = client.get("/api/v1/observability/tracker")
+    assert tracker_resp.status_code == 200
+    tracker = tracker_resp.json()
+    assert len(tracker["Golden_QA"]) == 50
+    assert len(tracker["Boundary_Tests"]) == 20
+    assert len(tracker["Scoring_Guide"]) == 6
+
+    csv_resp = client.get("/api/v1/observability/tracker/export?sheet=golden_qa")
+    assert csv_resp.status_code == 200
+    assert "Test ID,Question,Expected Answer" in csv_resp.text
+
 
 def test_pipeline_diagnostic_returns_all_four_levels():
     client = TestClient(main.app)

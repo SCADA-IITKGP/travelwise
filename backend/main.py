@@ -1,7 +1,7 @@
 from contextlib import asynccontextmanager
 from fastapi import FastAPI,HTTPException,Query,UploadFile,File,Form
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, Response
 from .schemas import ChatRequest,TravelRequest,ExpenseValidationRequest,ReceiptTextRequest,ApprovalRequest,ModelSelectionRequest,EmbeddingConfigRequest,PipelineDiagnosticRequest
 from . import store,tools,market_data,rate_limit,embeddings,evidently_monitor
 from .agents import run_agent
@@ -205,6 +205,18 @@ def analytics():
 @app.get("/api/v1/observability/pipeline")
 def observability_pipeline():
     return evidently_monitor.pipeline_overview()
+
+@app.get("/api/v1/observability/tracker")
+def observability_tracker():
+    return evidently_monitor.get_evaluation_tracker()
+
+@app.get("/api/v1/observability/tracker/export")
+def observability_tracker_export(sheet:str=Query(default="golden_qa")):
+    try:
+        filename,csv_text=evidently_monitor.export_tracker_csv(sheet)
+        return Response(content=csv_text,media_type="text/csv; charset=utf-8",headers={"Content-Disposition":f'attachment; filename="{filename}"'})
+    except ValueError as exc:
+        raise HTTPException(422,str(exc)) from exc
 
 @app.post("/api/v1/observability/pipeline/test")
 async def observability_pipeline_test(req:PipelineDiagnosticRequest):

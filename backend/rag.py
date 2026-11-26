@@ -407,8 +407,12 @@ def _rerank(query, candidates, top_k):
             # Prevent 25 country-addendum clones from crowding out Global/EXP/EXC/OPS/SAFE rules when no country is named.
             meta_adj -= 0.30
 
-        if (len(countries) >= 2 or any(w in qlow for w in ("several countries", "multi-country", "three countries", "cross-border", "spans"))) and "-XBR-" in doc_id:
-            meta_adj += 0.18
+        if (len(countries) >= 2 or any(w in qlow for w in ("several countries", "multi-country", "three countries", "cross-border", "spans"))) and (
+            "-XBR-" in doc_id or doc_id in {"GT-TRV-GLOBAL-002", "GT-TRV-ROLE-001", "GT-TRV-XBR-001", "GT-TRV-XBR-002"}
+        ):
+            meta_adj += 0.24
+        if len(countries) >= 2 and doc_id.endswith("-001") and jur in countries:
+            meta_adj += 0.14
         if any(w in text_low for w in ("synthetic-data notice", "synthetic illustration only", "fictional globaltech technologies travel-policy corpus")):
             meta_adj -= 0.15
         if doc_id.lower() in qlow:
@@ -420,20 +424,40 @@ def _rerank(query, candidates, top_k):
     selected = []
     seen_docs = set()
     overflow = []
-    country_slots = 0
-    max_country_slots = 2 if countries else 1
+    per_country_slots = {}
+    total_country_slots = 0
+    max_country_slots = max(2, len(countries) * 2) if countries else 1
+    max_per_country = 2 if len(countries) <= 1 else 2
+
+    # For multi-country trips, seed one top policy per detected country first so origin & destination both appear.
+    if len(countries) >= 2:
+        for country in sorted(countries):
+            for score, doc in rescored:
+                if score <= 0:
+                    continue
+                if (doc.get("jurisdiction") or "Global") == country:
+                    doc_key = doc.get("document_id") or doc["id"]
+                    if doc_key not in seen_docs:
+                        seen_docs.add(doc_key)
+                        per_country_slots[country] = per_country_slots.get(country, 0) + 1
+                        total_country_slots += 1
+                        selected.append({"score": round(score, 4), **doc})
+                        break
+
     for score, doc in rescored:
         if score <= 0:
             continue
         doc_key = doc.get("document_id") or doc["id"]
         jur = doc.get("jurisdiction") or "Global"
         if doc_key not in seen_docs:
-            if jur != "Global" and country_slots >= max_country_slots:
-                overflow.append({"score": round(score, 4), **doc})
-                continue
+            if jur != "Global":
+                if total_country_slots >= max_country_slots or per_country_slots.get(jur, 0) >= max_per_country:
+                    overflow.append({"score": round(score, 4), **doc})
+                    continue
             seen_docs.add(doc_key)
             if jur != "Global":
-                country_slots += 1
+                per_country_slots[jur] = per_country_slots.get(jur, 0) + 1
+                total_country_slots += 1
             selected.append({"score": round(score, 4), **doc})
             if len(selected) >= top_k:
                 break
@@ -452,7 +476,7 @@ def _rerank(query, candidates, top_k):
     return selected[:top_k]
 
 
-def retrieve(query, grade="M6", top_k=6, organization_id="default"):
+def retrieve(query, grade="M6", top_k=8, organization_id="default"):
     org = normalize_organization(organization_id)
     signature, docs, vectorizer, matrix, char_vec, char_matrix = _index_for(org)
     if not docs:

@@ -28,7 +28,7 @@ LLM_API_KEY = _raw_llm_key
 LLM_MODEL = os.getenv("LLM_MODEL") or os.getenv("QWEN_MODEL") or DEFAULT_LLM_MODEL
 LLM_CA_CERT_FILE = os.getenv("LLM_CA_CERT_FILE") or os.getenv("QWEN_CA_CERT") or _default_ca_cert("vm04-ca.crt")
 LLM_TIMEOUT_SECONDS = float(os.getenv("LLM_TIMEOUT_SECONDS", "30"))
-LLM_MAX_TOKENS = min(1024, max(1, int(os.getenv("LLM_MAX_TOKENS", "512"))))
+LLM_MAX_TOKENS = min(1024, max(1, int(os.getenv("LLM_MAX_TOKENS", "900"))))
 
 EMBEDDING_MODE = os.getenv("EMBEDDING_MODE", "hybrid").lower()
 EMBEDDING_BASE_URL = os.getenv("EMBEDDING_BASE_URL", DEFAULT_EMBEDDING_BASE_URL).rstrip("/")

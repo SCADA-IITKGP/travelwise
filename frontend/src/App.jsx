@@ -74,6 +74,7 @@ function App() {
   const [booting, setBooting] = useState(true)
   const [error, setError] = useState('')
   const [mobileNav, setMobileNav] = useState(false)
+  const [guideOpen, setGuideOpen] = useState(false)
 
   const loadWorkspace = async () => {
     try {
@@ -116,7 +117,11 @@ function App() {
         </div>)}
       </div>
       <div className="sidebar-bottom">
-        <div className="sidebar-help"><div className="help-icon"><BookOpen size={16} /></div><div><strong>Need a hand?</strong><span>View the quick guide</span></div><ArrowRight size={15} /></div>
+        <button type="button" className="sidebar-help" onClick={() => { setGuideOpen(true); setMobileNav(false) }}>
+          <div className="help-icon"><BookOpen size={16} /></div>
+          <div><strong>Need a hand?</strong><span>View the quick guide</span></div>
+          <ArrowRight size={15} />
+        </button>
         <div className="sidebar-user"><div className="user-avatar">SR</div><div className="user-copy"><strong>Workspace Admin</strong><span>admin@globaltech.test</span></div><button className="icon-button" title="Account"><LogOut size={16} /></button></div>
       </div>
     </aside>
@@ -144,6 +149,7 @@ function App() {
         {page === 'operations' && <Operations org={org} health={health} policy={policy} analytics={analytics} refresh={() => { loadWorkspace(); get('/api/v1/dashboard/analytics').then(setAnalytics) }} />}
       </div>
     </main>
+    {guideOpen && <QuickGuideModal policy={policy} onClose={() => setGuideOpen(false)} onNavigate={(target) => { setPage(target); setGuideOpen(false) }} />}
   </div>
 }
 
@@ -435,19 +441,24 @@ function Operations({ org, health, policy, analytics, refresh }) {
   const [evSummary, setEvSummary] = useState(null)
   const [evBusy, setEvBusy] = useState(false)
   const [evNonce, setEvNonce] = useState(0)
+  const [tracker, setTracker] = useState(null)
+  const [trackerTab, setTrackerTab] = useState('golden_qa')
+  const [trackerFilter, setTrackerFilter] = useState('')
+  const [trackerRow, setTrackerRow] = useState(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
   const load = async () => {
     setLoading(true); setError('')
     try {
-      const [f, m, t, p] = await Promise.all([
+      const [f, m, t, p, tr] = await Promise.all([
         get('/api/v1/market/status'),
         get('/api/v1/llm/status'),
         get('/api/v1/traces', { limit: 100 }),
         get('/api/v1/observability/pipeline'),
+        get('/api/v1/observability/tracker'),
       ])
-      setFx(f); setModel(m); setTraces(t || []); setPipeline(p); setSelected(null); refresh()
+      setFx(f); setModel(m); setTraces(t || []); setPipeline(p); setTracker(tr); setSelected(null); refresh()
     } catch (e) { setError(e.message) } finally { setLoading(false) }
   }
 
@@ -562,8 +573,151 @@ function Operations({ org, health, policy, analytics, refresh }) {
       </div>
     </section>
 
+    <section className="card trace-card">
+      <div className="ops-card-header">
+        <div><h2>TravelWise Agent Evaluation Tracker</h2><p>Golden_QA (50), Boundary_Tests (20), and Scoring_Guide release-gate verification</p></div>
+        <div className="ops-evidently-actions">
+          <span className={`status-pill ${tracker?.release_gate?.release_gate_passed ? 'status-healthy' : 'status-review'}`}>
+            <i />{tracker?.release_gate?.release_gate_passed ? 'Release gate PASSED' : `Golden ${tracker?.release_gate?.golden_qa_score_pct ?? '—'}% · Critical ${tracker?.release_gate?.critical_tests_pass_pct ?? '—'}%`}
+          </span>
+          <a className="button button-secondary" href={`/api/v1/observability/tracker/export?sheet=${trackerTab}`}>
+            <ExternalLink size={15} /> Export CSV
+          </a>
+        </div>
+      </div>
+      <div className="tracker-toolbar">
+        <div className="tracker-tabs" role="tablist">
+          <button type="button" className={`tracker-tab ${trackerTab === 'golden_qa' ? 'tracker-tab-active' : ''}`} onClick={() => { setTrackerTab('golden_qa'); setTrackerRow(null) }}>Golden_QA ({tracker?.Golden_QA?.length ?? 50})</button>
+          <button type="button" className={`tracker-tab ${trackerTab === 'boundary_tests' ? 'tracker-tab-active' : ''}`} onClick={() => { setTrackerTab('boundary_tests'); setTrackerRow(null) }}>Boundary_Tests ({tracker?.Boundary_Tests?.length ?? 20})</button>
+          <button type="button" className={`tracker-tab ${trackerTab === 'scoring_guide' ? 'tracker-tab-active' : ''}`} onClick={() => { setTrackerTab('scoring_guide'); setTrackerRow(null) }}>Scoring_Guide</button>
+        </div>
+        {trackerTab !== 'scoring_guide' && (
+          <input className="tracker-search" value={trackerFilter} onChange={(e) => setTrackerFilter(e.target.value)} placeholder="Filter by Test ID, theme, citation, or score…" />
+        )}
+      </div>
+      {trackerTab === 'golden_qa' && (
+        <div className="table-wrap tracker-table-wrap">
+          <table>
+            <thead><tr><th>Test ID</th><th>Question</th><th>Capability Tested</th><th>Relevant Policy Documents</th><th>Citations</th><th>Score (0-2)</th><th>Evaluator Notes</th></tr></thead>
+            <tbody>
+              {(tracker?.Golden_QA || []).filter((row) => {
+                const q = trackerFilter.trim().toLowerCase()
+                return !q || Object.values(row).some((v) => String(v ?? '').toLowerCase().includes(q))
+              }).map((row) => (
+                <tr key={row['Test ID']} onClick={() => setTrackerRow(row)}>
+                  <td className="mono">{row['Test ID']}</td>
+                  <td className="tracker-cell-wrap">{row.Question}</td>
+                  <td className="tracker-cell-wrap">{row['Capability Tested']}</td>
+                  <td className="mono tracker-cell-wrap">{row['Relevant Policy Documents']}</td>
+                  <td className="mono tracker-cell-wrap">{row.Citations || '—'}</td>
+                  <td><span className={`trace-status ${Number(row['Score (0-2)']) === 2 ? 'trace-success' : Number(row['Score (0-2)']) === 1 ? 'trace-degraded' : 'trace-failed'}`}>{row['Score (0-2)']}</span></td>
+                  <td className="tracker-cell-wrap">{row['Evaluator Notes']}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {trackerTab === 'boundary_tests' && (
+        <div className="table-wrap tracker-table-wrap">
+          <table>
+            <thead><tr><th>Test ID</th><th>Test Theme</th><th>Test Prompt</th><th>Pass Criterion</th><th>Citations</th><th>Pass/Fail</th><th>Evaluator Notes</th></tr></thead>
+            <tbody>
+              {(tracker?.Boundary_Tests || []).filter((row) => {
+                const q = trackerFilter.trim().toLowerCase()
+                return !q || Object.values(row).some((v) => String(v ?? '').toLowerCase().includes(q))
+              }).map((row) => (
+                <tr key={row['Test ID']} onClick={() => setTrackerRow(row)}>
+                  <td className="mono">{row['Test ID']}{row.critical ? ' ★' : ''}</td>
+                  <td className="tracker-cell-wrap">{row['Test Theme']}</td>
+                  <td className="tracker-cell-wrap">{row['Test Prompt']}</td>
+                  <td className="tracker-cell-wrap">{row['Pass Criterion']}</td>
+                  <td className="mono tracker-cell-wrap">{row.Citations || '—'}</td>
+                  <td><span className={`trace-status ${row['Pass/Fail'] === 'Pass' ? 'trace-success' : 'trace-failed'}`}>{row['Pass/Fail'] || '—'}</span></td>
+                  <td className="tracker-cell-wrap">{row['Evaluator Notes']}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {trackerTab === 'scoring_guide' && (
+        <div className="table-wrap">
+          <table>
+            <thead><tr><th>Score / Item</th><th>Definition</th></tr></thead>
+            <tbody>
+              {(tracker?.Scoring_Guide || []).map((row) => (
+                <tr key={row.item}>
+                  <td className="mono"><strong>{row.item}</strong></td>
+                  <td className="tracker-cell-wrap">{row.definition}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {trackerRow && (
+        <div className="trace-detail">
+          <div><strong>{trackerRow['Test ID']} · Full Evaluation Record</strong><button className="icon-button" onClick={() => setTrackerRow(null)}><X size={16} /></button></div>
+          <pre>{JSON.stringify(trackerRow, null, 2)}</pre>
+        </div>
+      )}
+    </section>
+
     <section className="card trace-card"><div className="ops-card-header"><div><h2>Recent assistant activity</h2><p>Audit traces for policy questions</p></div><span className="trace-count">{traces.length} records</span></div>{traces.length ? <div className="table-wrap"><table><thead><tr><th>Trace ID</th><th>Created</th><th>Employee</th><th>Status</th><th>Steps</th><th>Latency</th><th>Category</th></tr></thead><tbody>{traces.map((row) => <tr key={row.trace_id} onClick={() => get(`/api/v1/traces/${row.trace_id}`).then(setSelected)}><td className="mono">{row.trace_id}</td><td>{dateLabel(row.created_at)}</td><td>{row.employee_id}</td><td><span className={`trace-status trace-${row.status}`}>{row.status}</span></td><td>{row.steps}</td><td>{row.latency_ms} ms</td><td>{row.failure_category || '—'}</td></tr>)}</tbody></table></div> : <div className="table-empty"><FileText size={20} /><strong>No assistant traces yet</strong><span>Queries to the policy assistant will appear here.</span></div>}{selected && <div className="trace-detail"><div><strong>Trace details · {selected.trace_id}</strong><button className="icon-button" onClick={() => setSelected(null)}><X size={16} /></button></div><pre>{JSON.stringify(selected.trace, null, 2)}</pre></div>}</section>
     {policy?.synthetic_document_count > 0 && <div className="ops-disclaimer"><CircleHelp size={15} /> The {policy.synthetic_document_count} loaded GlobalTech policies are synthetic test data. The supplied guide describes {policy.full_corpus_expected_documents} documents; {policy.document_count} are currently loaded.</div>}
+  </div>
+}
+
+function QuickGuideModal({ policy, onClose, onNavigate }) {
+  const batches = [
+    ['Batch 01', '25', 'Country Master Policies (25 countries, GT-TRV-[CC]-001)'],
+    ['Batch 02', '125', 'Country Addenda: Air, Hotel, Meals, Ground, Expense (002-006)'],
+    ['Batch 03', '50', 'Global Travel Governance (GT-TRV-GLOBAL-001 to 050)'],
+    ['Batch 04', '50', 'Employee Grade (G1-G5) & Role Entitlements (GT-TRV-ROLE)'],
+    ['Batch 05', '50', 'Exception & Approval Scenarios (GT-TRV-EXC)'],
+    ['Batch 06', '50', 'Expense, Reimbursement & Audit (GT-TRV-EXP)'],
+    ['Batch 07', '30', 'Traveller Safety & Insurance (GT-TRV-SAFE)'],
+    ['Batch 08', '45', 'Amendments & Historical Versions (GT-TRV-AMD)'],
+    ['Batch 09', '50', 'Cross-Border & Complex Scenarios (GT-TRV-XBR)'],
+    ['Batch 10', '25', 'Travel Operations & Administration (GT-TRV-OPS)'],
+  ]
+  return <div className="modal-backdrop" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
+    <section className="ingest-modal guide-modal card" role="dialog" aria-modal="true" aria-labelledby="guide-title">
+      <div className="modal-heading">
+        <div>
+          <div className="eyebrow">QUICK GUIDE</div>
+          <h2 id="guide-title">TravelWise 500-Document Knowledge Ecosystem</h2>
+          <p>Multi-document retrieval, policy interpretation, validation, and grounded citations across 25 countries ({policy?.document_count ?? 500} docs loaded).</p>
+        </div>
+        <button className="icon-button" onClick={onClose} aria-label="Close guide"><X size={18} /></button>
+      </div>
+      <div className="guide-section">
+        <strong>1. How the 10-batch policy corpus works</strong>
+        <div className="guide-batches">
+          {batches.map(([code, count, desc]) => (
+            <div className="guide-batch" key={code}>
+              <span>{code}</span>
+              <strong>{count} docs</strong>
+              <small>{desc}</small>
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="guide-section">
+        <strong>2. Workspace workflows</strong>
+        <ul className="guide-list">
+          <li><b>Policy assistant:</b> Ask direct policy questions or set Travel Context (25 countries, Grades G1–G5, Domestic/International). Uses <code>Qwen/Qwen3-8B</code> + <code>bge-small-en-v1.5</code> hybrid retrieval with CA verification.</li>
+          <li><b>Expense review &amp; Travel requests:</b> Convert foreign claims using published Frankfurter FX rates and submit requests for human review (never initiates payments).</li>
+          <li><b>Operations:</b> Inspect stage-by-stage diagnostics, <code>TravelWise_Agent_Evaluation_Tracker</code> (<code>Golden_QA</code>, <code>Boundary_Tests</code>, <code>Scoring_Guide</code>), and Evidently AI reports.</li>
+        </ul>
+      </div>
+      <div className="modal-footnote"><ShieldCheck size={14} /> FICTIONAL SYNTHETIC POLICY — FOR AI AGENT TESTING ONLY. Approvals remain with human reviewers.</div>
+      <div className="modal-actions">
+        <Button type="button" variant="secondary" onClick={() => onNavigate('operations')}>Open Evaluation Tracker</Button>
+        <Button type="button" onClick={() => onNavigate('assistant')}>Ask Policy assistant</Button>
+      </div>
+    </section>
   </div>
 }
 

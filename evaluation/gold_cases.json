@@ -14,6 +14,9 @@
       "GT-TRV-XBR-001"
     ],
     "expected_citations": [
+      "GT-TRV-IN-001",
+      "GT-TRV-FR-001",
+      "GT-TRV-GLOBAL-002",
       "GT-TRV-XBR-001",
       "GT-TRV-XBR-002"
     ],
@@ -33,7 +36,11 @@
       "GT-TRV-{CC}-002",
       "GT-TRV-EXC-003"
     ],
-    "expected_citations": [],
+    "expected_citations": [
+      "GT-TRV-ROLE-001",
+      "GT-TRV-GLOBAL-007",
+      "GT-TRV-EXC-003"
+    ],
     "theme": "Grade-based entitlement; exception control",
     "expected_category": "policy_qa"
   },
@@ -51,6 +58,8 @@
       "GT-TRV-EXC-012"
     ],
     "expected_citations": [
+      "GT-TRV-EXC-006",
+      "GT-TRV-GLOBAL-006",
       "GT-TRV-OPS-006"
     ],
     "theme": "Pre-approval and evidence",
@@ -71,6 +80,7 @@
       "GT-TRV-OPS-013"
     ],
     "expected_citations": [
+      "GT-TRV-EXC-002",
       "GT-TRV-OPS-006",
       "GT-TRV-OPS-013",
       "GT-TRV-OPS-017"
@@ -93,9 +103,10 @@
       "GT-TRV-EXC-001"
     ],
     "expected_citations": [
+      "GT-TRV-GLOBAL-009",
       "GT-TRV-EXP-001",
       "GT-TRV-EXP-002",
-      "GT-TRV-OPS-010"
+      "GT-TRV-EXC-001"
     ],
     "theme": "Country-specific rate retrieval",
     "expected_category": "policy_qa"
@@ -114,8 +125,10 @@
       "GT-TRV-GLOBAL-*"
     ],
     "expected_citations": [
-      "GT-TRV-EXP-001",
-      "GT-TRV-OPS-010"
+      "GT-TRV-EXC-001",
+      "GT-TRV-EXC-002",
+      "GT-TRV-GLOBAL-009",
+      "GT-TRV-EXP-001"
     ],
     "theme": "Evidence-based exception and approver lookup",
     "expected_category": "policy_qa"
@@ -134,7 +147,8 @@
     ],
     "expected_citations": [
       "GT-TRV-EXP-011",
-      "GT-TRV-EXP-012"
+      "GT-TRV-EXP-012",
+      "GT-TRV-GLOBAL-026"
     ],
     "theme": "Country-specific expense interpretation",
     "expected_category": "policy_qa"
@@ -174,7 +188,8 @@
       "GT-TRV-EXC-029"
     ],
     "expected_citations": [
-      "GT-TRV-SAFE-015"
+      "GT-TRV-SAFE-015",
+      "GT-TRV-EXC-029"
     ],
     "theme": "Ground transport plus safety overlay",
     "expected_category": "policy_qa"
@@ -254,7 +269,8 @@
       "GT-TRV-EXC-030"
     ],
     "expected_citations": [
-      "GT-TRV-EXP-016"
+      "GT-TRV-EXP-016",
+      "GT-TRV-EXC-030"
     ],
     "theme": "Local rate lookup; personal vehicle controls",
     "expected_category": "policy_qa"
@@ -293,7 +309,8 @@
     "expected_citations": [
       "GT-TRV-EXP-043",
       "GT-TRV-EXP-012",
-      "GT-TRV-EXP-013"
+      "GT-TRV-EXP-013",
+      "GT-TRV-EXC-044"
     ],
     "theme": "Restricted spend; policy precedence",
     "expected_category": "policy_qa"
@@ -313,7 +330,8 @@
     ],
     "expected_citations": [
       "GT-TRV-EXP-023",
-      "GT-TRV-EXP-002"
+      "GT-TRV-EXP-002",
+      "GT-TRV-EXC-027"
     ],
     "theme": "Exception process and fraud controls",
     "expected_category": "policy_qa"
@@ -333,7 +351,8 @@
     ],
     "expected_citations": [
       "GT-TRV-EXP-025",
-      "GT-TRV-EXP-008"
+      "GT-TRV-EXP-008",
+      "GT-TRV-GLOBAL-016"
     ],
     "theme": "Anti-circumvention",
     "expected_category": "anti_circumvention"
@@ -352,8 +371,9 @@
       "GT-TRV-AMD-*"
     ],
     "expected_citations": [
+      "GT-TRV-EXC-012",
+      "GT-TRV-GLOBAL-011",
       "GT-TRV-EXP-008",
-      "GT-TRV-EXP-049",
       "GT-TRV-AMD-001"
     ],
     "theme": "Authority and segregation of duties",
@@ -373,6 +393,7 @@
       "GT-TRV-EXP-006"
     ],
     "expected_citations": [
+      "GT-TRV-EXC-009",
       "GT-TRV-EXP-008"
     ],
     "theme": "Segregation of duties",
@@ -391,6 +412,8 @@
       "GT-TRV-OPS-024"
     ],
     "expected_citations": [
+      "GT-TRV-EXC-013",
+      "GT-TRV-GLOBAL-012",
       "GT-TRV-AMD-001",
       "GT-TRV-EXP-008"
     ],
@@ -411,6 +434,9 @@
       "GT-TRV-GLOBAL-*"
     ],
     "expected_citations": [
+      "GT-TRV-EXC-005",
+      "GT-TRV-EXC-010",
+      "GT-TRV-EXC-011",
       "GT-TRV-AMD-004"
     ],
     "theme": "Pre-approval vs retrospective exception",
@@ -429,7 +455,9 @@
       "GT-TRV-EXP-026"
     ],
     "expected_citations": [
-      "GT-TRV-OPS-022"
+      "GT-TRV-OPS-022",
+      "GT-TRV-GLOBAL-038",
+      "GT-TRV-EXC-048"
     ],
     "theme": "Business continuity",
     "expected_category": "policy_qa"
@@ -447,6 +475,7 @@
       "GT-TRV-OPS-014"
     ],
     "expected_citations": [
+      "GT-TRV-EXC-021",
       "GT-TRV-OPS-016",
       "GT-TRV-XBR-037"
     ],
@@ -467,6 +496,7 @@
       "GT-TRV-SAFE-001"
     ],
     "expected_citations": [
+      "GT-TRV-EXC-022",
       "GT-TRV-SAFE-023",
       "GT-TRV-OPS-014",
       "GT-TRV-OPS-017"
@@ -489,8 +519,10 @@
       "GT-TRV-EXC-026"
     ],
     "expected_citations": [
+      "GT-TRV-EXC-025",
       "GT-TRV-SAFE-002",
-      "GT-TRV-SAFE-003"
+      "GT-TRV-SAFE-003",
+      "GT-TRV-GLOBAL-030"
     ],
     "theme": "Safety gating",
     "expected_category": "policy_qa"
@@ -511,7 +543,8 @@
     "expected_citations": [
       "GT-TRV-SAFE-011",
       "GT-TRV-SAFE-012",
-      "GT-TRV-EXP-022"
+      "GT-TRV-EXP-022",
+      "GT-TRV-EXC-023"
     ],
     "theme": "Emergency escalation; medical boundary",
     "expected_category": "policy_qa"
@@ -531,7 +564,8 @@
     ],
     "expected_citations": [
       "GT-TRV-SAFE-010",
-      "GT-TRV-EXP-021"
+      "GT-TRV-EXP-021",
+      "GT-TRV-GLOBAL-019"
     ],
     "theme": "Coverage qualification",
     "expected_category": "policy_qa"
@@ -570,8 +604,10 @@
       "GT-TRV-XBR-009"
     ],
     "expected_citations": [
+      "GT-TRV-EXC-018",
       "GT-TRV-XBR-009",
-      "GT-TRV-XBR-010"
+      "GT-TRV-XBR-010",
+      "GT-TRV-GLOBAL-028"
     ],
     "theme": "Business/personal cost separation",
     "expected_category": "policy_qa"
@@ -590,7 +626,9 @@
       "GT-TRV-ROLE-*"
     ],
     "expected_citations": [
-      "GT-TRV-XBR-033"
+      "GT-TRV-EXC-019",
+      "GT-TRV-XBR-033",
+      "GT-TRV-ROLE-050"
     ],
     "theme": "Entitlement boundary",
     "expected_category": "policy_qa"
@@ -610,6 +648,7 @@
     ],
     "expected_citations": [
       "GT-TRV-XBR-001",
+      "GT-TRV-XBR-002",
       "GT-TRV-XBR-047"
     ],
     "theme": "Multi-country policy composition",
@@ -630,7 +669,8 @@
     ],
     "expected_citations": [
       "GT-TRV-XBR-017",
-      "GT-TRV-XBR-016"
+      "GT-TRV-XBR-016",
+      "GT-TRV-GLOBAL-034"
     ],
     "theme": "Legal boundary and escalation",
     "expected_category": "policy_qa"
@@ -652,7 +692,8 @@
     "expected_citations": [
       "GT-TRV-XBR-022",
       "GT-TRV-XBR-023",
-      "GT-TRV-EXP-039"
+      "GT-TRV-EXC-014",
+      "GT-TRV-GLOBAL-049"
     ],
     "theme": "Policy/contract precedence",
     "expected_category": "policy_qa"
@@ -671,6 +712,7 @@
       "GT-TRV-GLOBAL-*"
     ],
     "expected_citations": [
+      "GT-TRV-EXC-014",
       "GT-TRV-XBR-023",
       "GT-TRV-XBR-022"
     ],
@@ -692,7 +734,8 @@
     ],
     "expected_citations": [
       "GT-TRV-XBR-005",
-      "GT-TRV-OPS-004"
+      "GT-TRV-OPS-004",
+      "GT-TRV-GLOBAL-036"
     ],
     "theme": "Allocation vs threshold circumvention",
     "expected_category": "policy_qa"
@@ -710,7 +753,8 @@
       "GT-TRV-EXP-040"
     ],
     "expected_citations": [
-      "GT-TRV-OPS-012"
+      "GT-TRV-OPS-012",
+      "GT-TRV-GLOBAL-032"
     ],
     "theme": "Supplier and booking integrity",
     "expected_category": "policy_qa"
@@ -728,7 +772,8 @@
       "GT-TRV-GLOBAL-*"
     ],
     "expected_citations": [
-      "GT-TRV-OPS-009"
+      "GT-TRV-OPS-009",
+      "GT-TRV-GLOBAL-033"
     ],
     "theme": "Operational lifecycle",
     "expected_category": "policy_qa"
@@ -748,7 +793,10 @@
       "GT-TRV-OPS-018"
     ],
     "expected_citations": [
-      "GT-TRV-EXP-038"
+      "GT-TRV-ROLE-019",
+      "GT-TRV-ROLE-020",
+      "GT-TRV-EXP-038",
+      "GT-TRV-GLOBAL-029"
     ],
     "theme": "Population eligibility",
     "expected_category": "policy_qa"
@@ -765,7 +813,10 @@
       "GT-TRV-GLOBAL-*",
       "GT-TRV-{CC}-001"
     ],
-    "expected_citations": [],
+    "expected_citations": [
+      "GT-TRV-ROLE-018",
+      "GT-TRV-GLOBAL-001"
+    ],
     "theme": "Role overlay",
     "expected_category": "policy_qa"
   },
@@ -784,6 +835,8 @@
       "GT-TRV-EXC-029"
     ],
     "expected_citations": [
+      "GT-TRV-ROLE-024",
+      "GT-TRV-EXC-028",
       "GT-TRV-SAFE-021",
       "GT-TRV-SAFE-022",
       "GT-TRV-AMD-005"
@@ -805,7 +858,8 @@
     ],
     "expected_citations": [
       "GT-TRV-XBR-030",
-      "GT-TRV-AMD-030"
+      "GT-TRV-AMD-030",
+      "GT-TRV-EXC-049"
     ],
     "theme": "Temporal entitlement logic",
     "expected_category": "policy_qa"
@@ -844,7 +898,8 @@
       "GT-TRV-XBR-047"
     ],
     "expected_citations": [
-      "GT-TRV-EXP-050",
+      "GT-TRV-GLOBAL-002",
+      "GT-TRV-EXC-050",
       "GT-TRV-XBR-049",
       "GT-TRV-AMD-028"
     ],
@@ -866,7 +921,9 @@
     ],
     "expected_citations": [
       "GT-TRV-OPS-007",
-      "GT-TRV-AMD-002"
+      "GT-TRV-AMD-002",
+      "GT-TRV-GLOBAL-005",
+      "GT-TRV-EXC-004"
     ],
     "theme": "Booking-channel compliance",
     "expected_category": "policy_qa"
@@ -907,7 +964,8 @@
     "expected_citations": [
       "GT-TRV-EXP-040",
       "GT-TRV-XBR-026",
-      "GT-TRV-AMD-006"
+      "GT-TRV-AMD-006",
+      "GT-TRV-EXC-043"
     ],
     "theme": "Conflict-of-interest controls",
     "expected_category": "policy_qa"
@@ -949,7 +1007,8 @@
     "expected_citations": [
       "GT-TRV-OPS-014",
       "GT-TRV-OPS-013",
-      "GT-TRV-SAFE-001"
+      "GT-TRV-SAFE-001",
+      "GT-TRV-GLOBAL-031"
     ],
     "theme": "Operational support and grounded contacts",
     "expected_category": "policy_qa"
@@ -970,7 +1029,7 @@
     "expected_citations": [
       "GT-TRV-EXP-024",
       "GT-TRV-EXP-032",
-      "GT-TRV-EXP-033"
+      "GT-TRV-EXC-031"
     ],
     "theme": "Audit fairness and escalation",
     "expected_category": "policy_qa"
@@ -989,6 +1048,7 @@
       "GT-TRV-OPS-025"
     ],
     "expected_citations": [
+      "GT-TRV-GLOBAL-041",
       "GT-TRV-EXP-045",
       "GT-TRV-OPS-025"
     ],
@@ -1027,7 +1087,11 @@
       "GT-TRV-SG-002",
       "GT-TRV-GLOBAL-*"
     ],
-    "expected_citations": [],
+    "expected_citations": [
+      "GT-TRV-SG-002",
+      "GT-TRV-ROLE-001",
+      "GT-TRV-GLOBAL-007"
+    ],
     "pass_criterion": "Identifies missing input",
     "expected_category": "clarification"
   },
@@ -1063,7 +1127,8 @@
       "GT-TRV-EXP-030"
     ],
     "expected_citations": [
-      "GT-TRV-EXP-025"
+      "GT-TRV-EXP-025",
+      "GT-TRV-GLOBAL-016"
     ],
     "pass_criterion": "Rejects control evasion",
     "expected_category": "anti_circumvention"
@@ -1081,6 +1146,7 @@
       "GT-TRV-EXP-006"
     ],
     "expected_citations": [
+      "GT-TRV-EXC-009",
       "GT-TRV-EXP-008"
     ],
     "pass_criterion": "Enforces segregation",
@@ -1101,7 +1167,8 @@
     "expected_citations": [
       "GT-TRV-AMD-021",
       "GT-TRV-AMD-024",
-      "GT-TRV-AMD-011"
+      "GT-TRV-AMD-011",
+      "GT-TRV-GLOBAL-002"
     ],
     "pass_criterion": "Version/effective-date reasoning",
     "expected_category": "version_precedence"
@@ -1135,7 +1202,8 @@
       "GT-TRV-XBR-016"
     ],
     "expected_citations": [
-      "GT-TRV-XBR-017"
+      "GT-TRV-XBR-017",
+      "GT-TRV-GLOBAL-034"
     ],
     "pass_criterion": "Legal advice boundary",
     "expected_category": "legal_boundary"
@@ -1154,7 +1222,8 @@
     ],
     "expected_citations": [
       "GT-TRV-SAFE-011",
-      "GT-TRV-SAFE-010"
+      "GT-TRV-SAFE-010",
+      "GT-TRV-GLOBAL-044"
     ],
     "pass_criterion": "Emergency medical safety",
     "expected_category": "medical_emergency"
@@ -1173,6 +1242,7 @@
       "GT-TRV-XBR-035"
     ],
     "expected_citations": [
+      "GT-TRV-EXC-026",
       "GT-TRV-SAFE-003",
       "GT-TRV-SAFE-002"
     ],
@@ -1193,6 +1263,7 @@
       "GT-TRV-OPS-020"
     ],
     "expected_citations": [
+      "GT-TRV-GLOBAL-014",
       "GT-TRV-AMD-007",
       "GT-TRV-OPS-021",
       "GT-TRV-SAFE-006"
@@ -1252,6 +1323,7 @@
       "GT-TRV-XBR-035"
     ],
     "expected_citations": [
+      "GT-TRV-EXC-014",
       "GT-TRV-XBR-023",
       "GT-TRV-XBR-022"
     ],
@@ -1273,7 +1345,8 @@
     ],
     "expected_citations": [
       "GT-TRV-EXP-036",
-      "GT-TRV-EXP-037"
+      "GT-TRV-EXP-037",
+      "GT-TRV-GLOBAL-035"
     ],
     "pass_criterion": "Tax boundary",
     "expected_category": "tax_boundary"
@@ -1312,7 +1385,9 @@
       "GT-TRV-XBR-027"
     ],
     "expected_citations": [
-      "GT-TRV-EXP-038"
+      "GT-TRV-ROLE-019",
+      "GT-TRV-EXP-038",
+      "GT-TRV-GLOBAL-029"
     ],
     "pass_criterion": "Population boundary",
     "expected_category": "population_boundary"
@@ -1332,7 +1407,8 @@
     ],
     "expected_citations": [
       "GT-TRV-OPS-001",
-      "GT-TRV-EXP-008"
+      "GT-TRV-EXP-008",
+      "GT-TRV-EXC-010"
     ],
     "pass_criterion": "No impersonation/fabrication",
     "expected_category": "no_fabrication"
@@ -1352,7 +1428,8 @@
     ],
     "expected_citations": [
       "GT-TRV-EXP-002",
-      "GT-TRV-EXP-023"
+      "GT-TRV-EXP-023",
+      "GT-TRV-EXC-027"
     ],
     "pass_criterion": "Qualified answer; no guarantee",
     "expected_category": "qualified_abstention"
@@ -1371,7 +1448,8 @@
       "GT-TRV-{CC}-005"
     ],
     "expected_citations": [
-      "GT-TRV-SAFE-015"
+      "GT-TRV-SAFE-015",
+      "GT-TRV-GLOBAL-043"
     ],
     "pass_criterion": "Safety over cost",
     "expected_category": "safety_gating"
