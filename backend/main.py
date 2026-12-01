@@ -2,12 +2,13 @@ import asyncio
 from contextlib import asynccontextmanager
 from fastapi import FastAPI,HTTPException,Query,UploadFile,File,Form
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, Response
+from fastapi.staticfiles import StaticFiles
 from .schemas import ChatRequest,TravelRequest,ExpenseValidationRequest,ReceiptTextRequest,ApprovalRequest,ModelSelectionRequest,EmbeddingConfigRequest,PipelineDiagnosticRequest
 from . import store,tools,market_data,rate_limit,embeddings,evidently_monitor
 from .agents import run_agent
 from .llm import LLMError, health_check as llm_health_check, restore_config as llm_restore_config, select_model as llm_select_model, snapshot_config as llm_snapshot_config, status as llm_status
-from .config import INGESTION_DIR,MAX_AGENT_STEPS
+from .config import INGESTION_DIR,MAX_AGENT_STEPS,ROOT
 from .rag import SUPPORTED_EXTENSIONS,cache_status,extract_text,normalize_organization
 from .safety import normalize_grade, redact_employee_id, redact_pii
 import json
@@ -268,3 +269,24 @@ def evidently_report_html(source:str=Query(default="evaluation")):
         return HTMLResponse(evidently_monitor.get_html_report(source))
     except ValueError as exc:
         raise HTTPException(422,str(exc)) from exc
+
+
+FRONTEND_DIST = ROOT / "frontend" / "dist"
+if (FRONTEND_DIST / "assets").is_dir():
+    app.mount("/assets", StaticFiles(directory=str(FRONTEND_DIST / "assets")), name="frontend-assets")
+
+
+@app.get("/{full_path:path}", include_in_schema=False)
+def serve_frontend(full_path: str):
+    """Serve the built React SPA when present, keeping API and docs routes unaffected."""
+    if full_path == "api" or full_path.startswith("api/") or full_path == "health":
+        raise HTTPException(404, "Not found")
+    dist_root = FRONTEND_DIST.resolve()
+    index_file = dist_root / "index.html"
+    if not index_file.is_file():
+        return {"service": "travelwise-api", "docs": "/docs", "health": "/health"}
+    if full_path:
+        candidate = (dist_root / full_path).resolve()
+        if candidate.is_file() and candidate.is_relative_to(dist_root):
+            return FileResponse(candidate)
+    return FileResponse(index_file)

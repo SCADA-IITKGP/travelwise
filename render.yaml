@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: travelwise
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: LLM_MODE
+        value: mock
+      - key: EMBEDDING_MODE
+        value: tfidf
+      - key: DATABASE_PATH
+        value: /app/data/app.db
+      - key: POLICY_DIR
+        value: /app/data/policies
