@@ -3,7 +3,6 @@
 from datetime import datetime, timezone
 import ssl
 import time
-from pathlib import Path
 from urllib.parse import urlsplit
 
 import httpx
@@ -20,6 +19,8 @@ from .config import (
     EMBEDDING_MODE,
     EMBEDDING_MODEL,
     EMBEDDING_TIMEOUT_SECONDS,
+    clean_api_key,
+    resolve_ca_cert,
 )
 
 RETRY_DELAYS = (1, 2, 4)
@@ -49,10 +50,11 @@ def _embeddings_url() -> str:
     return base + "/embeddings"
 
 
-def _verify_certificate() -> str:
-    if not _ca_cert_file:
+def _verify_certificate(path_override: str | None = None) -> str:
+    target = _ca_cert_file if path_override is None else path_override
+    if not target:
         raise EmbeddingError("Embedding API requires the assigned CA certificate (e.g. vm02-ca.crt).")
-    cert_path = Path(_ca_cert_file)
+    cert_path = resolve_ca_cert(target)
     if not cert_path.is_file():
         raise EmbeddingError(f"Embedding CA certificate file was not found: {cert_path}")
     try:
@@ -60,6 +62,15 @@ def _verify_certificate() -> str:
     except (OSError, ssl.SSLError) as exc:
         raise EmbeddingError("The configured embedding CA certificate could not be loaded.") from exc
     return str(cert_path)
+
+
+def snapshot_config() -> tuple[str, str, str, str, str, str | None]:
+    return (_mode, _base_url, _api_key, _model, _ca_cert_file, _last_error)
+
+
+def restore_config(snapshot: tuple[str, str, str, str, str, str | None]) -> None:
+    global _mode, _base_url, _api_key, _model, _ca_cert_file, _last_error
+    _mode, _base_url, _api_key, _model, _ca_cert_file, _last_error = snapshot
 
 
 def is_configured() -> bool:
@@ -89,22 +100,33 @@ def configure(
     ca_cert_file: str | None = None,
 ) -> dict:
     global _mode, _base_url, _api_key, _model, _ca_cert_file, _last_error
+    next_mode = _mode
     if mode is not None:
         normalized = mode.strip().lower()
         if normalized not in {"tfidf", "hybrid", "hosted"}:
             raise ValueError("Embedding mode must be 'tfidf', 'hybrid', or 'hosted'.")
-        _mode = normalized
+        next_mode = normalized
+    next_base_url = _base_url
     if base_url is not None and base_url.strip():
         cleaned = base_url.strip().rstrip("/")
         if not cleaned.startswith("https://"):
             raise ValueError("Embedding base URL must use HTTPS.")
-        _base_url = cleaned
-    if api_key is not None and api_key.strip():
-        _api_key = api_key.strip()
-    if model is not None and model.strip():
-        _model = model.strip()
-    if ca_cert_file is not None and ca_cert_file.strip():
-        _ca_cert_file = ca_cert_file.strip()
+        next_base_url = cleaned
+    cleaned_key = clean_api_key(api_key)
+    next_api_key = cleaned_key if cleaned_key else _api_key
+    next_model = model.strip() if (model is not None and model.strip()) else _model
+    next_ca_cert = ca_cert_file.strip() if (ca_cert_file is not None and ca_cert_file.strip()) else _ca_cert_file
+
+    if next_mode in {"hybrid", "hosted"} and next_api_key and next_ca_cert:
+        next_ca_cert = _verify_certificate(next_ca_cert)
+    elif next_mode == "hosted" and not next_api_key:
+        raise ValueError("Hosted embedding mode requires an Embedding API key.")
+
+    _mode = next_mode
+    _base_url = next_base_url
+    _api_key = next_api_key
+    _model = next_model
+    _ca_cert_file = next_ca_cert
     _last_error = None
     return status()
 
@@ -168,6 +190,10 @@ def _embed_batch(client: httpx.Client, url: str, headers: dict, batch: list[str]
             return vectors
         except httpx.HTTPStatusError as exc:
             _last_error = f"http_{exc.response.status_code}"
+            if exc.response.status_code in (401, 403):
+                raise EmbeddingError(
+                    f"Embedding API key was rejected (HTTP {exc.response.status_code}). Verify the Embedding API key."
+                ) from exc
             raise EmbeddingError(f"Embedding API returned HTTP {exc.response.status_code}.") from exc
         except httpx.TimeoutException as exc:
             _last_error = "timeout"
@@ -199,3 +225,9 @@ def embed_texts(texts: list[str]) -> list[list[float]]:
             batch = texts[start : start + EMBEDDING_BATCH_SIZE]
             vectors.extend(_embed_batch(client, url, headers, batch))
     return vectors
+
+
+def health_check() -> dict:
+    """Verify embedding endpoint, key and CA with a single probe embedding."""
+    vectors = embed_texts(["connectivity check"])
+    return {"reachable": True, "dimensions": len(vectors[0]) if vectors else 0, "model": _model}

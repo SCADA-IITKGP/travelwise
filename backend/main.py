@@ -1,3 +1,4 @@
+import asyncio
 from contextlib import asynccontextmanager
 from fastapi import FastAPI,HTTPException,Query,UploadFile,File,Form
 from fastapi.middleware.cors import CORSMiddleware
@@ -5,9 +6,10 @@ from fastapi.responses import HTMLResponse, Response
 from .schemas import ChatRequest,TravelRequest,ExpenseValidationRequest,ReceiptTextRequest,ApprovalRequest,ModelSelectionRequest,EmbeddingConfigRequest,PipelineDiagnosticRequest
 from . import store,tools,market_data,rate_limit,embeddings,evidently_monitor
 from .agents import run_agent
-from .llm import status as llm_status, select_model as llm_select_model
+from .llm import LLMError, health_check as llm_health_check, restore_config as llm_restore_config, select_model as llm_select_model, snapshot_config as llm_snapshot_config, status as llm_status
 from .config import INGESTION_DIR,MAX_AGENT_STEPS
 from .rag import SUPPORTED_EXTENSIONS,cache_status,extract_text,normalize_organization
+from .safety import normalize_grade, redact_employee_id, redact_pii
 import json
 import re
 from pathlib import Path
@@ -38,9 +40,10 @@ def hosted_models():
     return {"active_selection":st["active_selection"],"models":st["available_models"],"status":st}
 
 @app.post("/api/v1/llm/select")
-def select_llm(req:ModelSelectionRequest):
+async def select_llm(req:ModelSelectionRequest):
+    snapshot=llm_snapshot_config()
     try:
-        return llm_select_model(
+        result=llm_select_model(
             selection=req.selection,
             mode=req.mode,
             model=req.model,
@@ -48,23 +51,34 @@ def select_llm(req:ModelSelectionRequest):
             api_key=req.api_key,
             ca_cert_file=req.ca_cert_file,
         )
-    except ValueError as exc:
+        if req.verify and result.get("mode")=="hosted":
+            await llm_health_check()
+            result=llm_status()
+        return result
+    except (ValueError, LLMError) as exc:
+        llm_restore_config(snapshot)
         raise HTTPException(422,str(exc)) from exc
 
 @app.get("/api/v1/embeddings/status")
 def embedding_status(): return embeddings.status()
 
 @app.post("/api/v1/embeddings/config")
-def configure_embeddings(req:EmbeddingConfigRequest):
+async def configure_embeddings(req:EmbeddingConfigRequest):
+    snapshot=embeddings.snapshot_config()
     try:
-        return embeddings.configure(
+        result=embeddings.configure(
             mode=req.mode,
             base_url=req.base_url,
             api_key=req.api_key,
             model=req.model,
             ca_cert_file=req.ca_cert_file,
         )
-    except ValueError as exc:
+        if req.verify and embeddings.is_configured():
+            await asyncio.to_thread(embeddings.health_check)
+            result=embeddings.status()
+        return result
+    except (ValueError, embeddings.EmbeddingError) as exc:
+        embeddings.restore_config(snapshot)
         raise HTTPException(422,str(exc)) from exc
 
 @app.post("/api/v1/ai/chat")
@@ -84,7 +98,10 @@ async def chat(req:ChatRequest):
     return trace
 @app.post("/api/v1/travel/requests")
 def travel(req:TravelRequest):
-    rid=store.save_travel(req.model_dump()); return {"request_id":rid,"status":"submitted"}
+    payload=req.model_dump()
+    payload["employee_id"]=redact_employee_id(req.employee_id)
+    payload={key:(redact_pii(value) if isinstance(value,str) else value) for key,value in payload.items()}
+    rid=store.save_travel(payload); return {"request_id":rid,"status":"submitted"}
 @app.post("/api/v1/expenses/validate")
 async def validate(req:ExpenseValidationRequest):
     try:
@@ -98,7 +115,7 @@ async def validate(req:ExpenseValidationRequest):
         organization_id=normalize_organization(req.organization_id)
     except ValueError as exc:
         raise HTTPException(422,str(exc)) from exc
-    return {"employee_id":req.employee_id,"organization_id":organization_id,"source_amount":req.amount,"source_currency":req.currency.upper(),
+    return {"employee_id":redact_employee_id(req.employee_id),"organization_id":organization_id,"source_amount":req.amount,"source_currency":req.currency.upper(),
       "exchange_rate":fx["rate"],"amount_inr":amount_inr,"fx":fx,
       **tools.expense_validate(req.category,amount_inr,req.grade,req.nights,organization_id),
       "final_decision":"approved_policy_required"}
@@ -173,16 +190,22 @@ async def ingest_policy(file:UploadFile=File(...),organization_id:str=Form("defa
     return {"organization_id":org,"document_id":f"{org}/{destination.stem}","filename":filename,
             "characters":len(text),"indexed_clauses":len(clauses),"status":"ingested"}
 @app.post("/api/v1/receipts/extract")
-def receipt(req:ReceiptTextRequest): return tools.receipt_extract(req.text)
+def receipt(req:ReceiptTextRequest): return tools.receipt_extract(redact_pii(req.text))
 @app.post("/api/v1/ai/policy-search")
 def policy_search(query:str,grade:str="ALL",organization_id:str="default"):
     try:
-        return tools.policy_search(query,grade,organization_id)
+        safe_grade = "ALL" if (grade or "ALL").strip().upper() == "ALL" else normalize_grade(grade)
+        if safe_grade is None:
+            raise ValueError("Provide a valid employee grade or ALL.")
+        return tools.policy_search(redact_pii(query),safe_grade,organization_id)
     except ValueError as exc:
         raise HTTPException(422,str(exc)) from exc
 @app.post("/api/v1/approvals/submit")
 def approval(req:ApprovalRequest):
-    aid=store.save_approval(req.model_dump())
+    payload=req.model_dump()
+    payload["employee_id"]=redact_employee_id(req.employee_id)
+    payload["reason"]=redact_pii(req.reason)
+    aid=store.save_approval(payload)
     return {"approval_id":aid,"status":"pending_human_review","message":"Recommendation sent for human review; no payment initiated."}
 @app.get("/api/v1/traces")
 def traces(limit:int=100): return store.list_traces(min(max(limit,1),500))
@@ -221,7 +244,9 @@ def observability_tracker_export(sheet:str=Query(default="golden_qa")):
 @app.post("/api/v1/observability/pipeline/test")
 async def observability_pipeline_test(req:PipelineDiagnosticRequest):
     ctx=req.travel_context.model_dump(exclude_none=True) if req.travel_context else None
-    return await evidently_monitor.run_pipeline_diagnostic(req.query,req.organization_id,ctx)
+    if ctx:
+        ctx={key:(redact_pii(value) if isinstance(value,str) else value) for key,value in ctx.items()}
+    return await evidently_monitor.run_pipeline_diagnostic(redact_pii(req.query),req.organization_id,ctx)
 
 @app.get("/api/v1/observability/evidently/summary")
 def evidently_summary(source:str=Query(default="evaluation")):

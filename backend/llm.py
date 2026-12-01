@@ -5,7 +5,6 @@ import re
 import ssl
 import time
 from collections import deque
-from pathlib import Path
 from urllib.parse import urlsplit
 
 import httpx
@@ -20,6 +19,8 @@ from .config import (
     LLM_MODE,
     LLM_MODEL,
     LLM_TIMEOUT_SECONDS,
+    clean_api_key,
+    resolve_ca_cert,
 )
 
 MAX_CALLS_PER_MINUTE = 55  # Leave headroom under the provider's shared 60/min key limit.
@@ -75,10 +76,11 @@ def _model_list_url() -> str:
     return base + "/models"
 
 
-def _verify_certificate() -> str:
-    if not _ca_cert_file:
+def _verify_certificate(path_override: str | None = None) -> str:
+    target = _ca_cert_file if path_override is None else path_override
+    if not target:
         raise LLMError("Hosted mode requires the CA certificate assigned to this API endpoint (e.g. vm04-ca.crt).")
-    cert_path = Path(_ca_cert_file)
+    cert_path = resolve_ca_cert(target)
     if not cert_path.is_file():
         raise LLMError(f"The configured hosted API CA certificate file was not found: {cert_path}")
     try:
@@ -86,6 +88,15 @@ def _verify_certificate() -> str:
     except (OSError, ssl.SSLError) as exc:
         raise LLMError("The configured hosted API CA certificate could not be loaded.") from exc
     return str(cert_path)
+
+
+def snapshot_config() -> tuple[str, str, str, str, str, str | None]:
+    return (_mode, _base_url, _api_key, _model, _ca_cert_file, _last_error)
+
+
+def restore_config(snapshot: tuple[str, str, str, str, str, str | None]) -> None:
+    global _mode, _base_url, _api_key, _model, _ca_cert_file, _last_error
+    _mode, _base_url, _api_key, _model, _ca_cert_file, _last_error = snapshot
 
 
 def is_configured() -> bool:
@@ -108,17 +119,16 @@ def select_model(
     """Update the active model selection and optional hosted connection settings in memory."""
     global _mode, _base_url, _api_key, _model, _ca_cert_file, _last_error
 
+    next_base_url = _base_url
     if base_url is not None and base_url.strip():
         cleaned = base_url.strip().rstrip("/")
         if not cleaned.startswith("https://"):
             raise ValueError("Hosted API base URL must use HTTPS.")
-        _base_url = cleaned
-    if api_key is not None and api_key.strip():
-        _api_key = api_key.strip()
-    if ca_cert_file is not None and ca_cert_file.strip():
-        _ca_cert_file = ca_cert_file.strip()
-    if model is not None and model.strip():
-        _model = model.strip()
+        next_base_url = cleaned
+    cleaned_key = clean_api_key(api_key)
+    next_api_key = cleaned_key if cleaned_key else _api_key
+    next_ca_cert = ca_cert_file.strip() if (ca_cert_file is not None and ca_cert_file.strip()) else _ca_cert_file
+    next_model = model.strip() if (model is not None and model.strip()) else _model
 
     target_mode = mode.strip().lower() if mode else None
     if selection:
@@ -126,28 +136,32 @@ def select_model(
         if sel.lower() in {"evidence-only", "mock", "none"}:
             target_mode = "mock"
         else:
-            _model = sel
+            next_model = sel
             target_mode = target_mode or "hosted"
 
     if target_mode == "mock":
+        _base_url, _api_key, _model, _ca_cert_file = next_base_url, next_api_key, next_model, next_ca_cert
         _mode = "mock"
     elif target_mode == "hosted":
-        if not is_configured():
+        if not (next_base_url and next_api_key and next_model and next_ca_cert):
             missing = [
                 name
                 for name, present in (
-                    ("base_url", bool(_base_url)),
-                    ("api_key", bool(_api_key)),
-                    ("model", bool(_model)),
-                    ("ca_cert_file", bool(_ca_cert_file)),
+                    ("base_url", bool(next_base_url)),
+                    ("api_key", bool(next_api_key)),
+                    ("model", bool(next_model)),
+                    ("ca_cert_file", bool(next_ca_cert)),
                 )
                 if not present
             ]
-            raise ValueError(f"Hosted model { _model or DEFAULT_LLM_MODEL } requires: {', '.join(missing)}.")
-        _verify_certificate()
+            raise ValueError(f"Hosted model {next_model or DEFAULT_LLM_MODEL} requires: {', '.join(missing)}.")
+        resolved_cert = _verify_certificate(next_ca_cert)
+        _base_url, _api_key, _model, _ca_cert_file = next_base_url, next_api_key, next_model, resolved_cert
         _mode = "hosted"
     elif target_mode is not None:
         raise ValueError("LLM mode must be 'mock' or 'hosted'.")
+    else:
+        _base_url, _api_key, _model, _ca_cert_file = next_base_url, next_api_key, next_model, next_ca_cert
 
     _last_error = None
     return status()
@@ -222,6 +236,10 @@ async def _request(method: str, url: str, *, json_body: dict | None = None, mode
                 return response
             except httpx.HTTPStatusError as exc:
                 _last_error = f"http_{exc.response.status_code}"
+                if exc.response.status_code in (401, 403):
+                    raise LLMError(
+                        f"Hosted Chat API key was rejected (HTTP {exc.response.status_code}). Verify the Group API key."
+                    ) from exc
                 raise LLMError(f"Hosted model returned HTTP {exc.response.status_code}.") from exc
             except httpx.TimeoutException as exc:
                 _last_error = "timeout"

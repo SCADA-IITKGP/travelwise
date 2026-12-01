@@ -29,7 +29,10 @@ async function api(path, options = {}) {
   const type = response.headers.get('content-type') || ''
   const body = type.includes('application/json') ? await response.json() : await response.text()
   if (!response.ok) {
-    const detail = typeof body === 'object' ? body.detail : body
+    const rawDetail = typeof body === 'object' ? body.detail : body
+    const detail = Array.isArray(rawDetail)
+      ? rawDetail.map((item) => item?.msg || JSON.stringify(item)).join('; ')
+      : rawDetail
     throw new Error(detail || `Request failed (${response.status})`)
   }
   return body
@@ -305,12 +308,12 @@ function Assistant({ org, policy, onPolicyChanged, health, onHealthChanged }) {
 function ProviderConfigModal({ hosted, embeddings, onClose, onSaved }) {
   const [llmModel, setLlmModel] = useState(hosted?.model || 'Qwen/Qwen3-8B')
   const [llmBaseUrl, setLlmBaseUrl] = useState(hosted?.endpoint_url || 'https://103.42.50.41:1034/v1')
-  const [llmCaCert, setLlmCaCert] = useState(hosted?.ca_certificate_path || 'C:/Users/SR/Downloads/vm04-ca.crt')
+  const [llmCaCert, setLlmCaCert] = useState(hosted?.ca_certificate_path || './certs/vm04-ca.crt')
   const [llmApiKey, setLlmApiKey] = useState('')
   const [embMode, setEmbMode] = useState(embeddings?.mode || 'hybrid')
   const [embModel, setEmbModel] = useState(embeddings?.model || 'bge-small-en-v1.5')
   const [embBaseUrl, setEmbBaseUrl] = useState(embeddings?.endpoint_url || 'https://103.42.50.41:1035/v1')
-  const [embCaCert, setEmbCaCert] = useState(embeddings?.ca_certificate_path || 'C:/Users/SR/Downloads/vm02-ca.crt')
+  const [embCaCert, setEmbCaCert] = useState(embeddings?.ca_certificate_path || './certs/vm02-ca.crt')
   const [embApiKey, setEmbApiKey] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -325,14 +328,16 @@ function ProviderConfigModal({ hosted, embeddings, onClose, onSaved }) {
         model: llmModel,
         base_url: llmBaseUrl,
         ca_cert_file: llmCaCert,
+        verify: true,
         ...(llmApiKey.trim() ? { api_key: llmApiKey.trim() } : {}),
       })
-      if (embApiKey.trim() || embMode !== embeddings?.mode || embBaseUrl !== embeddings?.endpoint_url || embModel !== embeddings?.model) {
+      if (embApiKey.trim() || embMode !== embeddings?.mode || embBaseUrl !== embeddings?.endpoint_url || embModel !== embeddings?.model || embCaCert !== embeddings?.ca_certificate_path) {
         await post('/api/v1/embeddings/config', {
           mode: embMode,
           model: embModel,
           base_url: embBaseUrl,
           ca_cert_file: embCaCert,
+          verify: true,
           ...(embApiKey.trim() ? { api_key: embApiKey.trim() } : {}),
         })
       }
@@ -445,6 +450,8 @@ function Operations({ org, health, policy, analytics, refresh }) {
   const [trackerTab, setTrackerTab] = useState('golden_qa')
   const [trackerFilter, setTrackerFilter] = useState('')
   const [trackerRow, setTrackerRow] = useState(null)
+  const [failureView, setFailureView] = useState('graph')
+  const [selectedCategory, setSelectedCategory] = useState(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
@@ -454,7 +461,7 @@ function Operations({ org, health, policy, analytics, refresh }) {
       const [f, m, t, p, tr] = await Promise.all([
         get('/api/v1/market/status'),
         get('/api/v1/llm/status'),
-        get('/api/v1/traces', { limit: 100 }),
+        get('/api/v1/traces', { limit: 500 }),
         get('/api/v1/observability/pipeline'),
         get('/api/v1/observability/tracker'),
       ])
@@ -510,6 +517,80 @@ function Operations({ org, health, policy, analytics, refresh }) {
   const maxTrend = Math.max(1, ...requestTrend.map((item) => item.total))
   const successRate = analytics?.success_rate ?? 0
 
+  const failureColors = {
+    retrieval_failure: '#d97757',
+    tool_failure: '#c9933f',
+    security_prompt_injection: '#736bb1',
+    orchestration_failure: '#3b7c9c',
+    structured_output_failure: '#b85c6e',
+    policy_validation_failure: '#8f6b99',
+    hallucination_or_unsupported: '#c26548',
+    pii_exposure: '#a34d5d',
+    latency_or_timeout: '#668799',
+    success: '#228367',
+  }
+  const outcomeSummary = useMemo(() => {
+    const totalQueries = Math.max(1, analytics?.total_queries || traces.length || 0)
+    const totalFailures = Math.max(1, Object.values(failures).reduce((acc, v) => acc + Number(v || 0), 0))
+    const byCategory = new Map()
+    traces.forEach((row) => {
+      const key = row.failure_category || (row.status === 'success' ? 'success' : 'other_failure')
+      if (!byCategory.has(key)) byCategory.set(key, [])
+      byCategory.get(key).push(row)
+    })
+    const failureItems = Object.entries(failures)
+      .sort((a, b) => Number(b[1]) - Number(a[1]))
+      .map(([key, count]) => {
+        const rows = byCategory.get(key) || []
+        const avgLatency = rows.length ? Math.round(rows.reduce((s, r) => s + Number(r.latency_ms || 0), 0) / rows.length) : null
+        return {
+          key,
+          label: key.replaceAll('_', ' '),
+          count: Number(count || 0),
+          pctTotal: Math.round((Number(count || 0) / totalQueries) * 1000) / 10,
+          pctFailure: Math.round((Number(count || 0) / totalFailures) * 1000) / 10,
+          avgLatency,
+          lastSeen: rows[0]?.created_at || null,
+          color: failureColors[key] || '#4c8ca0',
+          rows,
+        }
+      })
+    const okCount = analytics?.successful ?? (byCategory.get('success')?.length || 0)
+    const okRows = byCategory.get('success') || []
+    const okAvgLatency = okRows.length ? Math.round(okRows.reduce((s, r) => s + Number(r.latency_ms || 0), 0) / okRows.length) : null
+    const allOutcomes = [
+      ...(okCount > 0 ? [{
+        key: 'success',
+        label: 'successful',
+        count: okCount,
+        pctTotal: Math.round((okCount / totalQueries) * 1000) / 10,
+        pctFailure: 0,
+        avgLatency: okAvgLatency,
+        lastSeen: okRows[0]?.created_at || null,
+        color: failureColors.success,
+        rows: okRows,
+      }] : []),
+      ...failureItems,
+    ]
+    const totalAll = Math.max(1, allOutcomes.reduce((s, item) => s + item.count, 0))
+    let offset = 0
+    const donutSlices = allOutcomes.map((item) => {
+      const pct = (item.count / totalAll) * 100
+      const slice = { ...item, pct, offset }
+      offset += pct
+      return slice
+    })
+    return {
+      totalQueries: analytics?.total_queries ?? traces.length,
+      totalFailures: Object.values(failures).reduce((acc, v) => acc + Number(v || 0), 0),
+      failureItems,
+      allOutcomes,
+      donutSlices,
+      maxCount: Math.max(1, ...allOutcomes.map((i) => i.count)),
+    }
+  }, [analytics, failures, traces])
+  const activeOutcome = outcomeSummary.allOutcomes.find((item) => item.key === selectedCategory) || null
+
   return <div className="page-content operations-page"><PageHeading eyebrow="SYSTEM HEALTH" title="Operations" subtitle="A live view of service reliability, request activity, and assistant performance." action={<Button variant="secondary" icon={loading ? LoaderCircle : RefreshCw} onClick={load} disabled={loading}>Refresh</Button>} />
     {error && <div className="inline-error">{error}</div>}
     <div className="ops-kpis"><div className="ops-kpi card"><span>Total assistant requests</span><strong>{analytics?.total_queries ?? '—'}</strong><small>Recorded traces</small></div><div className="ops-kpi card"><span>Successful</span><strong className="text-green">{analytics?.successful ?? '—'}</strong><small>{analytics?.success_rate != null ? `${Math.round(analytics.success_rate * 100)}% success rate` : 'No data yet'}</small></div><div className="ops-kpi card"><span>Failed or degraded</span><strong className="text-amber">{analytics?.failed ?? '—'}</strong><small>Requires attention</small></div><div className="ops-kpi card"><span>Average latency</span><strong>{analytics?.average_latency_ms ? `${Math.round(analytics.average_latency_ms)} ms` : '—'}</strong><small>Recent requests</small></div></div>
@@ -526,7 +607,149 @@ function Operations({ org, health, policy, analytics, refresh }) {
       </section>
     </div>
     <div className="ops-grid"><section className="card ops-card"><div className="ops-card-header"><div><h2>Service health</h2><p>Current provider and model status</p></div><span className={`status-pill ${health ? 'status-healthy' : 'status-review'}`}><i />{health ? 'Healthy' : 'Unavailable'}</span></div><div className="health-row"><div className="health-icon health-blue"><Activity size={17} /></div><div className="health-label"><strong>API service</strong><span>Rate limit · {health?.rate_limit?.limit ?? '—'} requests / {health?.rate_limit?.window_seconds ?? '—'} sec</span></div><span className="health-value">{health?.status || 'Unknown'}</span></div><div className="health-row"><div className="health-icon health-purple"><Sparkles size={17} /></div><div className="health-label"><strong>Response model</strong><span>{model?.model || 'Qwen/Qwen3-8B'} · {model?.endpoint_host || 'not configured'}</span></div><span className="health-value">{model?.configured ? model?.mode : 'evidence-only'}</span></div><div className="health-row"><div className="health-icon health-blue"><Search size={17} /></div><div className="health-label"><strong>Embedding model</strong><span>{health?.embeddings?.model || 'bge-small-en-v1.5'} · {health?.embeddings?.dimensions || 384}d · {health?.embeddings?.configured ? health?.embeddings?.mode : 'tfidf fallback'}</span></div><span className="health-value">{health?.embeddings?.configured ? 'ready' : 'unconfigured'}</span></div><div className="health-row"><div className="health-icon health-teal"><Globe2 size={17} /></div><div className="health-label"><strong>FX provider</strong><span>{fx?.provider || 'Frankfurter'} · {fx?.cache_entries ?? 0} cached rates</span></div><span className="health-value">{fx?.circuit_breaker || '—'}</span></div><div className="health-row"><div className="health-icon health-green"><BookOpen size={17} /></div><div className="health-label"><strong>Policy source</strong><span>{policy?.document_count ?? 0} docs · {policy?.clause_count ?? 0} chunks · {org}</span></div><span className="health-value">{policy?.status || '—'}</span></div></section>
-      <section className="card ops-card"><div className="ops-card-header"><div><h2>Failure categories</h2><p>Recent query outcomes by category</p></div><BarChart3 size={18} className="muted-icon" /></div>{Object.keys(failures).length ? <div className="failure-bars">{Object.entries(failures).map(([name, value]) => <div className="failure-row" key={name}><div><span>{name.replaceAll('_', ' ')}</span><strong>{value}</strong></div><div className="bar-track"><i style={{ width: `${(value / maxFailure) * 100}%` }} /></div></div>)}</div> : <div className="empty-state"><div><ShieldCheck size={22} /></div><strong>No failures recorded</strong><span>Failure categories will appear here as requests are processed.</span></div>}</section></div>
+      <section className="card ops-card ops-failure-card">
+        <div className="ops-card-header">
+          <div>
+            <h2>Failure categories</h2>
+            <p>Recent query outcomes by category · click a slice or bar for details</p>
+          </div>
+          <div className="failure-view-switch">
+            <button type="button" className={`failure-switch-btn ${failureView === 'graph' ? 'failure-switch-active' : ''}`} onClick={() => setFailureView('graph')} title="Show outcome graphs">
+              <BarChart3 size={14} /> Graph
+            </button>
+            <button type="button" className={`failure-switch-btn ${failureView === 'details' ? 'failure-switch-active' : ''}`} onClick={() => setFailureView('details')} title="Show detailed breakdown">
+              Details
+            </button>
+          </div>
+        </div>
+        {outcomeSummary.allOutcomes.length ? (
+          <>
+            {failureView === 'graph' ? (
+              <div className="failure-graph-layout">
+                <div className="failure-donut-box">
+                  <svg viewBox="0 0 120 120" className="failure-donut-svg" role="img" aria-label="Query outcome distribution">
+                    <circle cx="60" cy="60" r="44" fill="none" stroke="#edf2f5" strokeWidth="16" />
+                    {outcomeSummary.donutSlices.map((slice) => {
+                      const circ = 2 * Math.PI * 44
+                      const dash = (slice.pct / 100) * circ
+                      const isActive = selectedCategory === slice.key
+                      return (
+                        <circle
+                          key={slice.key}
+                          cx="60"
+                          cy="60"
+                          r="44"
+                          fill="none"
+                          stroke={slice.color}
+                          strokeWidth={isActive ? '19' : '16'}
+                          strokeDasharray={`${dash} ${circ - dash}`}
+                          strokeDashoffset={-((slice.offset / 100) * circ)}
+                          transform="rotate(-90 60 60)"
+                          className="failure-slice"
+                          onClick={() => setSelectedCategory(isActive ? null : slice.key)}
+                        >
+                          <title>{`${slice.label}: ${slice.count} (${slice.pctTotal}%)`}</title>
+                        </circle>
+                      )
+                    })}
+                    <text x="60" y="57" textAnchor="middle" className="failure-donut-num">
+                      {activeOutcome ? activeOutcome.count : outcomeSummary.totalFailures}
+                    </text>
+                    <text x="60" y="71" textAnchor="middle" className="failure-donut-sub">
+                      {activeOutcome ? activeOutcome.label.split(' ')[0] : 'failures'}
+                    </text>
+                  </svg>
+                  <div className="failure-legend">
+                    {outcomeSummary.allOutcomes.map((item) => (
+                      <button
+                        type="button"
+                        key={item.key}
+                        className={`failure-legend-item ${selectedCategory === item.key ? 'failure-legend-active' : ''}`}
+                        onClick={() => setSelectedCategory(selectedCategory === item.key ? null : item.key)}
+                      >
+                        <i style={{ background: item.color }} />
+                        <span>{item.label}</span>
+                        <strong>{item.count} <small>({item.pctTotal}%)</small></strong>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="failure-vchart" role="img" aria-label="Query outcomes vertical bar chart">
+                  {outcomeSummary.allOutcomes.map((item) => {
+                    const heightPct = Math.max(10, Math.round((item.count / outcomeSummary.maxCount) * 100))
+                    const isActive = selectedCategory === item.key
+                    return (
+                      <button
+                        type="button"
+                        key={item.key}
+                        className={`failure-vcol ${isActive ? 'failure-vcol-active' : ''}`}
+                        onClick={() => setSelectedCategory(isActive ? null : item.key)}
+                        title={`${item.label}: ${item.count} queries (${item.pctTotal}%)`}
+                      >
+                        <span className="failure-vcount">{item.count}</span>
+                        <div className="failure-vtrack">
+                          <i style={{ height: `${heightPct}%`, background: item.color }} />
+                        </div>
+                        <span className="failure-vpct">{item.pctTotal}%</span>
+                        <span className="failure-vlabel">{item.label}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            ) : (
+              <div className="failure-bars">
+                {outcomeSummary.allOutcomes.map((item) => (
+                  <button
+                    type="button"
+                    className={`failure-row failure-row-btn ${selectedCategory === item.key ? 'failure-row-active' : ''}`}
+                    key={item.key}
+                    onClick={() => setSelectedCategory(selectedCategory === item.key ? null : item.key)}
+                  >
+                    <div>
+                      <span className="failure-name-dot"><i style={{ background: item.color }} />{item.label}</span>
+                      <strong>
+                        {item.count} queries · {item.pctTotal}% total
+                        {item.key !== 'success' ? ` (${item.pctFailure}% of failures)` : ''}
+                        {item.avgLatency != null ? ` · avg ${item.avgLatency} ms` : ''}
+                      </strong>
+                    </div>
+                    <div className="bar-track"><i style={{ width: `${(item.count / outcomeSummary.maxCount) * 100}%`, background: item.color }} /></div>
+                  </button>
+                ))}
+              </div>
+            )}
+            {activeOutcome && (
+              <div className="failure-drilldown">
+                <div className="failure-drilldown-head">
+                  <strong>{activeOutcome.label} · {activeOutcome.count} queries ({activeOutcome.pctTotal}%)</strong>
+                  <button type="button" className="icon-button" onClick={() => setSelectedCategory(null)} aria-label="Clear category filter"><X size={14} /></button>
+                </div>
+                {activeOutcome.rows.length ? (
+                  <div className="failure-trace-list">
+                    {activeOutcome.rows.slice(0, 6).map((row) => (
+                      <button
+                        type="button"
+                        key={row.trace_id}
+                        className="failure-trace-item"
+                        onClick={() => get(`/api/v1/traces/${row.trace_id}`).then(setSelected)}
+                      >
+                        <span className="mono">{row.trace_id}</span>
+                        <span className="failure-trace-query">{row.query}</span>
+                        <small>{row.latency_ms} ms · {dateLabel(row.created_at)}</small>
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <small className="failure-empty-note">Aggregate count recorded in analytics; inspect Recent assistant activity below.</small>
+                )}
+              </div>
+            )}
+          </>
+        ) : (
+          <div className="empty-state"><div><ShieldCheck size={22} /></div><strong>No query outcomes recorded</strong><span>Outcome graphs will appear here as requests are processed.</span></div>
+        )}
+      </section></div>
 
     <section className="card trace-card">
       <div className="ops-card-header"><div><h2>How the model works · Stage-by-stage architecture &amp; results</h2><p>Inspect each pipeline level, evaluation metrics, and run a live level-by-level diagnostic</p></div><Layers size={18} className="muted-icon" /></div>

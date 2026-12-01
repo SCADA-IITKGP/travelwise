@@ -1,3 +1,4 @@
+import hashlib
 import re
 import csv
 import zipfile
@@ -256,23 +257,45 @@ def _index_for(organization_id):
     return signature, docs, vectorizer, matrix, char_vec, char_matrix
 
 
-def _embedding_scores(org, signature, docs, query):
-    """Return 384-d cosine similarity scores from bge-small-en-v1.5 when configured."""
+def _embedding_scores(org, signature, docs, query, candidate_indices=None):
+    """Return bounded 384-d cosine similarity scores for selected candidate clauses."""
     if not embeddings.is_configured():
-        return None
+        return {}
+    indices = list(range(len(docs))) if candidate_indices is None else list(candidate_indices)
+    if not indices:
+        return {}
     model = embeddings.current_model()
     cache_key = (org, model)
     cached = _embedding_cache.get(cache_key)
+    clause_vectors = cached[1] if (cached and cached[0] == signature and isinstance(cached[1], dict)) else {}
     try:
-        if cached and cached[0] == signature:
-            doc_vectors = cached[1]
+        missing_digests = []
+        missing_texts = []
+        seen_missing = set()
+        index_digests = {}
+        for idx in indices:
+            text = docs[idx].get("search_text", docs[idx]["text"])
+            digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+            index_digests[idx] = digest
+            if digest not in clause_vectors and digest not in seen_missing:
+                seen_missing.add(digest)
+                missing_digests.append(digest)
+                missing_texts.append(text)
+
+        if missing_texts:
+            vectors = embeddings.embed_texts([query, *missing_texts])
+            query_vector = vectors[0]
+            for digest, vec in zip(missing_digests, vectors[1:]):
+                clause_vectors[digest] = vec
+            _embedding_cache[cache_key] = (signature, clause_vectors)
         else:
-            doc_vectors = embeddings.embed_texts([d.get("search_text", d["text"]) for d in docs])
-            _embedding_cache[cache_key] = (signature, doc_vectors)
-        query_vector = embeddings.embed_texts([query])[0]
-        return cosine_similarity([query_vector], doc_vectors)[0]
+            query_vector = embeddings.embed_texts([query])[0]
+
+        candidate_vecs = [clause_vectors[index_digests[idx]] for idx in indices]
+        sims = cosine_similarity([query_vector], candidate_vecs)[0]
+        return {idx: float(score) for idx, score in zip(indices, sims)}
     except embeddings.EmbeddingError:
-        return None
+        return {}
 
 
 def cache_status():
@@ -407,14 +430,17 @@ def _rerank(query, candidates, top_k):
             # Prevent 25 country-addendum clones from crowding out Global/EXP/EXC/OPS/SAFE rules when no country is named.
             meta_adj -= 0.30
 
-        if (len(countries) >= 2 or any(w in qlow for w in ("several countries", "multi-country", "three countries", "cross-border", "spans"))) and (
-            "-XBR-" in doc_id or doc_id in {"GT-TRV-GLOBAL-002", "GT-TRV-ROLE-001", "GT-TRV-XBR-001", "GT-TRV-XBR-002"}
-        ):
-            meta_adj += 0.24
+        if len(countries) >= 2 or any(w in qlow for w in ("several countries", "multi-country", "three countries", "cross-border", "spans")):
+            if doc_id in {"GT-TRV-GLOBAL-002", "GT-TRV-ROLE-001", "GT-TRV-XBR-001", "GT-TRV-XBR-002"}:
+                meta_adj += 0.28
+            elif "-XBR-" in doc_id:
+                meta_adj += 0.06
         if len(countries) >= 2 and doc_id.endswith("-001") and jur in countries:
-            meta_adj += 0.14
-        if any(w in text_low for w in ("synthetic-data notice", "synthetic illustration only", "fictional globaltech technologies travel-policy corpus")):
-            meta_adj -= 0.15
+            meta_adj += 0.22
+            if "origin and destination rule" in text_low:
+                meta_adj += 0.12
+        if any(w in text_low for w in ("synthetic-data notice", "synthetic illustration only", "fictional globaltech technologies travel-policy corpus", "record business purpose, destination, dates, employee grade, cost centre")):
+            meta_adj -= 0.14
         if doc_id.lower() in qlow:
             meta_adj += 0.5
 
@@ -429,20 +455,26 @@ def _rerank(query, candidates, top_k):
     max_country_slots = max(2, len(countries) * 2) if countries else 1
     max_per_country = 2 if len(countries) <= 1 else 2
 
-    # For multi-country trips, seed one top policy per detected country first so origin & destination both appear.
+    # For multi-country trips, seed one top policy per detected country first (preferring Master -001),
+    # so both origin-country and destination-country policies appear before addenda.
     if len(countries) >= 2:
         for country in sorted(countries):
-            for score, doc in rescored:
-                if score <= 0:
-                    continue
-                if (doc.get("jurisdiction") or "Global") == country:
-                    doc_key = doc.get("document_id") or doc["id"]
-                    if doc_key not in seen_docs:
-                        seen_docs.add(doc_key)
-                        per_country_slots[country] = per_country_slots.get(country, 0) + 1
-                        total_country_slots += 1
-                        selected.append({"score": round(score, 4), **doc})
-                        break
+            country_candidates = [
+                (score, doc) for score, doc in rescored
+                if score > 0 and (doc.get("jurisdiction") or "Global") == country
+            ]
+            country_candidates.sort(
+                key=lambda item: (1 if (item[1].get("document_id") or "").endswith("-001") else 0, item[0]),
+                reverse=True,
+            )
+            if country_candidates:
+                score, doc = country_candidates[0]
+                doc_key = doc.get("document_id") or doc["id"]
+                if doc_key not in seen_docs:
+                    seen_docs.add(doc_key)
+                    per_country_slots[country] = per_country_slots.get(country, 0) + 1
+                    total_country_slots += 1
+                    selected.append({"score": round(score, 4), **doc})
 
     for score, doc in rescored:
         if score <= 0:
@@ -488,9 +520,9 @@ def retrieve(query, grade="M6", top_k=8, organization_id="default"):
     qvec = vectorizer.transform([expanded])
     vs = cosine_similarity(qvec, matrix)[0]
     cs = cosine_similarity(char_vec.transform([expanded]), char_matrix)[0]
-    sem = _embedding_scores(org, signature, docs, query)
     emb_mode = embeddings.current_mode()
-    ranked = []
+    preliminary = []
+    per_doc_features = []
     for i, doc in enumerate(docs):
         dt = set(tokens(doc.get("search_text", doc["text"])))
         overlap = sum(1 for t in qset if t in dt)
@@ -501,18 +533,41 @@ def retrieve(query, grade="M6", top_k=8, organization_id="default"):
         jur = doc.get("jurisdiction") or "Global"
         jur_boost = 0.12 if (countries and jur in countries) else (-0.22 if (not countries and jur != "Global") else 0.0)
         bonus = 0.12 if doc["grade"] in (grade, "ALL") else -0.2
-        if sem is not None and emb_mode == "hosted":
-            score = 0.70 * float(sem[i]) + 0.30 * float(cs[i]) + title_boost + jur_boost + bonus
-        elif sem is not None:
-            score = 0.35 * float(sem[i]) + 0.25 * float(vs[i]) + 0.25 * float(cs[i]) + 0.15 * lexical + title_boost + jur_boost + bonus
+        base_score = 0.40 * float(vs[i]) + 0.35 * float(cs[i]) + 0.25 * lexical + title_boost + jur_boost + bonus
+        per_doc_features.append((lexical, title_boost, jur_boost, bonus, base_score))
+        preliminary.append((base_score, i, doc))
+
+    candidate_indices = None
+    if len(docs) > 64:
+        preliminary_sorted = sorted(preliminary, key=lambda item: item[0], reverse=True)
+        shortlisted = []
+        per_doc_cap = {}
+        for _score, idx, doc in preliminary_sorted:
+            doc_key = doc.get("document_id") or doc["id"]
+            if per_doc_cap.get(doc_key, 0) >= 3:
+                continue
+            per_doc_cap[doc_key] = per_doc_cap.get(doc_key, 0) + 1
+            shortlisted.append(idx)
+            if len(shortlisted) >= 64:
+                break
+        candidate_indices = shortlisted
+
+    sem = _embedding_scores(org, signature, docs, query, candidate_indices=candidate_indices)
+    ranked = []
+    for i, doc in enumerate(docs):
+        lexical, title_boost, jur_boost, bonus, base_score = per_doc_features[i]
+        if i in sem and emb_mode == "hosted":
+            score = 0.70 * sem[i] + 0.30 * float(cs[i]) + title_boost + jur_boost + bonus
+        elif i in sem:
+            score = 0.35 * sem[i] + 0.25 * float(vs[i]) + 0.25 * float(cs[i]) + 0.15 * lexical + title_boost + jur_boost + bonus
         else:
-            score = 0.40 * float(vs[i]) + 0.35 * float(cs[i]) + 0.25 * lexical + title_boost + jur_boost + bonus
+            score = base_score
         ranked.append((score, doc))
     ranked.sort(key=lambda x: x[0], reverse=True)
     # Cap chunks per document before reranking so one long document cannot crowd out other policies.
     candidate_pool = []
     doc_chunk_counts = {}
-    pool_limit = max(top_k * 10, 60)
+    pool_limit = max(top_k * 15, 120)
     for item in ranked:
         doc_key = item[1].get("document_id") or item[1]["id"]
         count = doc_chunk_counts.get(doc_key, 0)
